@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Stickman — Fixed Ground</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body { background: #0a0a1a; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; touch-action: none; }
+        #gameContainer { position: relative; width: 100vw; height: 100vh; background: #0f1a24; overflow: hidden; }
+        canvas { display: block; width: 100%; height: 100%; background: radial-gradient(ellipse at center, #1a3a4a, #0a121a); }
+        #controls { position: absolute; bottom: 10px; left: 0; width: 100%; display: flex; justify-content: space-between; padding: 0 16px 20px 16px; z-index: 20; border-top: 4px solid rgba(255,0,0,0.3); padding-top: 16px; background: linear-gradient(to top, rgba(255,0,0,0.08), transparent 60%); }
+        .ctrl-group { display: flex; gap: 14px; }
+        .ctrl-btn { width: 72px; height: 72px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 2.5px solid rgba(255,255,255,0.15); color: white; font-size: 28px; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(8px); touch-action: none; cursor: pointer; transition: 0.08s; }
+        .ctrl-btn:active { transform: scale(0.82); background: rgba(255,255,255,0.2); }
+        .ctrl-btn.action { width: 84px; height: 84px; background: rgba(255,40,40,0.25); border-color: rgba(255,40,40,0.5); font-size: 24px; font-weight: bold; }
+        #hud { position: absolute; top: 14px; left: 0; width: 100%; padding: 0 16px; display: flex; justify-content: space-between; z-index: 15; pointer-events: none; }
+        .health-bar { height: 18px; border-radius: 12px; background: rgba(0,0,0,0.7); overflow: hidden; width: 24%; border: 1px solid rgba(255,255,255,0.06); }
+        .health-fill { height: 100%; width: 100%; transition: 0.12s; }
+        .health-fill.p1 { background: linear-gradient(90deg, #ff1744, #ff6e40); }
+        .health-fill.p2 { background: linear-gradient(90deg, #2979ff, #40c4ff); }
+        #status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; font-size: 40px; font-weight: 900; text-shadow: 0 0 60px rgba(255,200,0,0.8); pointer-events: none; opacity: 0; transition: 0.3s; background: rgba(0,0,0,0.6); padding: 16px 40px; border-radius: 24px; z-index: 25; }
+        #status.show { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+        #weapon-indicator { position: absolute; top: 14px; right: 16px; color: #fff; background: rgba(0,0,0,0.6); padding: 6px 16px; border-radius: 30px; font-size: 14px; z-index: 15; border: 1px solid rgba(255,215,0,0.2); }
+        .name-tag { position: absolute; top: 38px; font-size: 13px; font-weight: bold; color: rgba(255,255,255,0.5); z-index: 15; }
+        .name-tag.p1 { left: 18px; color: #4fc3f7; }
+        .name-tag.p2 { right: 18px; color: #ff6b6b; text-align: right; }
+        #score { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,0.1); font-size: 15px; z-index: 12; letter-spacing: 3px; }
+        #timer { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,0.15); font-size: 14px; z-index: 12; }
+        #mode-select { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 12px; background: rgba(0,0,0,0.85); padding: 30px 40px; border-radius: 32px; backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.05); z-index: 30; min-width: 200px; align-items: center; }
+        #mode-select h2 { color: #fff; font-size: 28px; margin-bottom: 6px; letter-spacing: 2px; }
+        #mode-select button { padding: 12px 32px; border: none; border-radius: 16px; font-size: 18px; font-weight: 700; color: #fff; cursor: pointer; width: 100%; min-width: 160px; transition: 0.15s; }
+        #mode-select button:active { transform: scale(0.92); }
+        .btn-pvp { background: linear-gradient(135deg, #ff6b6b, #ee5a24); }
+        .btn-pve { background: linear-gradient(135deg, #4ecdc4, #0abde3); }
+        .btn-survival { background: linear-gradient(135deg, #ffd54f, #ff6d00); }
+        @media (max-width: 500px) { .ctrl-btn { width: 52px; height: 52px; font-size: 20px; } .ctrl-btn.action { width: 62px; height: 62px; font-size: 16px; } .ctrl-group { gap: 8px; } }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+        <div class="name-tag p1">⚔️ P1</div>
+        <div class="health-bar"><div class="health-fill p1" id="hp1"></div></div>
+        <div class="name-tag p2">⚔️ P2</div>
+        <div class="health-bar"><div class="health-fill p2" id="hp2"></div></div>
+    </div>
+    <div id="weapon-indicator">⚔️ Kiếm</div>
+    <div id="status">⚔️ CHIẾN!</div>
+    <div id="score">🏆 0 — 0</div>
+    <div id="timer">⏱ 60s</div>
+
+    <div id="mode-select">
+        <h2>🏹 STICKMAN</h2>
+        <button class="btn-pvp" id="btnPvp">👥 2 Người</button>
+        <button class="btn-pve" id="btnPve">🤖 Đấu AI</button>
+        <button class="btn-survival" id="btnSurvival">🧟 Sinh Tồn</button>
+    </div>
+
+    <div id="controls">
+        <div class="ctrl-group">
+            <button class="ctrl-btn" id="leftBtn">◀</button>
+            <button class="ctrl-btn" id="rightBtn">▶</button>
+            <button class="ctrl-btn" id="jumpBtn">▲</button>
+            <button class="ctrl-btn" id="dodgeBtn">💨</button>
+        </div>
+        <div class="ctrl-group">
+            <button class="ctrl-btn" id="weaponBtn">🔱</button>
+            <button class="ctrl-btn action" id="attackBtn">⚔️</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// =================================================================
+// STICKMAN BATTLE — FIX RƠI XUỐNG ĐẤT
+// =================================================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function getGroundY() {
+    return H() - 100 * 1.7 * 0.65 + 20;
+}
+
+function resize() {
+    const container = document.getElementById('gameContainer');
+    canvas.width = container.clientWidth;
+    canvas.height = container.clientHeight;
+    // Cập nhật vị trí nhân vật sau resize
+    const groundY = getGroundY();
+    if (player1) {
+        player1.y = Math.min(player1.y, groundY - player1.h/2);
+        if (player1.y + player1.h/2 > groundY) {
+            player1.y = groundY - player1.h/2;
+            player1.vy = 0;
+            player1.onGround = true;
+        }
+    }
+    if (player2) {
+        player2.y = Math.min(player2.y, groundY - player2.h/2);
+        if (player2.y + player2.h/2 > groundY) {
+            player2.y = groundY - player2.h/2;
+            player2.vy = 0;
+            player2.onGround = true;
+        }
+    }
+    for (const enemy of survivalEnemies) {
+        enemy.y = Math.min(enemy.y, groundY - enemy.h/2);
+        if (enemy.y + enemy.h/2 > groundY) {
+            enemy.y = groundY - enemy.h/2;
+            enemy.vy = 0;
+            enemy.onGround = true;
+        }
+    }
+}
+resize();
+window.addEventListener('resize', resize);
+
+const W = () => canvas.width;
+const H = () => canvas.height;
+
+// =================================================================
+// UI refs
+// =================================================================
+const hp1 = document.getElementById('hp1');
+const hp2 = document.getElementById('hp2');
+const statusText = document.getElementById('status');
+const weaponIndicator = document.getElementById('weapon-indicator');
+const modeSelect = document.getElementById('mode-select');
+const scoreBoard = document.getElementById('score');
+const timerDisplay = document.getElementById('timer');
+
+// =================================================================
+// GAME STATE
+// =================================================================
+let gameRunning = false;
+let gameOver = false;
+let player1, player2, aiPlayer;
+let keys = {};
+let particles = [];
+let floatingTexts = [];
+let screenShake = 0;
+let matchTimer = 60;
+let p1Wins = 0, p2Wins = 0;
+let survivalWave = 1;
+let survivalEnemies = [];
+let survivalSpawnTimer = 0;
+let comboCount = 0;
+let statusTimeout = null;
+let gameMode = null;
+
+// =================================================================
+// WEAPONS
+// =================================================================
+const WEAPONS = [
+    { name: 'Kiếm', icon: '⚔️', damage: 18, range: 55, cooldown: 380, proj: false, color: '#ffd54f', crit: 0.15, critM: 1.8 },
+    { name: 'Laze', icon: '🔫', damage: 22, range: 250, cooldown: 500, proj: true, speed: 14, color: '#ff1744', crit: 0.10, critM: 2.0 },
+    { name: 'Khiên', icon: '🛡️', damage: 0, range: 0, cooldown: 700, proj: false, color: '#4dd0ff', block: true, blockR: 0.85 },
+    { name: 'Súng', icon: '🔫', damage: 14, range: 360, cooldown: 280, proj: true, speed: 17, color: '#ffab00', crit: 0.20, critM: 1.6 },
+    { name: 'Búa', icon: '🔨', damage: 30, range: 50, cooldown: 620, proj: false, color: '#ff6e40', crit: 0.25, critM: 1.5 },
+    { name: 'Thương', icon: '🔱', damage: 20, range: 75, cooldown: 450, proj: false, color: '#b39ddb', crit: 0.12, critM: 1.9 },
+    { name: 'Cung', icon: '🏹', damage: 16, range: 400, cooldown: 330, proj: true, speed: 18, color: '#66bb6a', crit: 0.18, critM: 1.7 },
+    { name: 'Dao Ninja', icon: '🗡️', damage: 24, range: 60, cooldown: 300, proj: false, color: '#90a4ae', crit: 0.30, critM: 1.9 },
+    { name: 'Katana', icon: '⚔️', damage: 32, range: 65, cooldown: 350, proj: false, color: '#ff8a80', crit: 0.28, critM: 2.1 },
+    { name: 'Bazoka', icon: '💥', damage: 45, range: 450, cooldown: 800, proj: true, speed: 9, color: '#ff6d00', crit: 0.05, critM: 2.5, explode: true, expR: 80, expD: 30 }
+];
+
+let currentWeapons = [...WEAPONS];
+let weaponIdx = 0;
+
+// =================================================================
+// STICKMAN CLASS — FIX GROUND
+// =================================================================
+class Stickman {
+    constructor(x, y, isP1, name = 'Stick') {
+        this.x = x; this.y = y; this.vx = 0; this.vy = 0;
+        this.scale = 1.7; this.isP1 = isP1; this.name = name;
+        this.hp = 100; this.maxHp = 100; this.energy = 0; this.maxEnergy = 100;
+        this.facing = isP1 ? 1 : -1; this.onGround = false;
+        this.attacking = false; this.attackTimer = 0; this.attackCooldown = 0;
+        this.weaponIdx = 0; this.weapon = currentWeapons[0];
+        this.projectiles = []; this.blocking = false; this.blockTimer = 0;
+        this.hitCooldown = 0; this.hitFlash = 0; this.score = 0; this.kills = 0;
+        this.isAI = false; this.aiTimer = 0; this.aiState = 'idle';
+        this.dodgeTimer = 0; this.dodgeActive = false;
+        this.invincible = false; this.invincibleTimer = 0;
+        this.deathTimer = 0; this.rageMult = 1.0;
+        this.combo = 0; this.comboTimer = 0;
+        this.autoFire = true;
+        this.h = 76 * this.scale;
+    }
+
+    switchWeapon(dir = 1) {
+        this.weaponIdx = (this.weaponIdx + dir + currentWeapons.length) % currentWeapons.length;
+        this.weapon = currentWeapons[this.weaponIdx];
+        if (this.isP1) weaponIndicator.textContent = this.weapon.icon + ' ' + this.weapon.name;
+        this.attackCooldown = Math.max(this.attackCooldown, 100);
+    }
+
+    attack() {
+        if (this.attackCooldown > 0 || this.attacking) return false;
+        if (this.weapon.block) {
+            this.blocking = true; this.blockTimer = 450;
+            this.attackCooldown = this.weapon.cooldown * 0.6;
+            return true;
+        }
+        this.attacking = true; this.attackTimer = 250;
+        this.attackCooldown = this.weapon.cooldown * 0.9;
+
+        let dmg = this.weapon.damage * this.rageMult;
+        let crit = Math.random() < (this.weapon.crit || 0.15);
+        if (crit) dmg *= (this.weapon.critM || 1.8);
+        dmg = Math.floor(dmg);
+
+        if (this.weapon.proj) {
+            const spd = (this.weapon.speed || 14);
+            this.projectiles.push({
+                x: this.x + this.facing * 35, y: this.y - 15,
+                vx: spd * this.facing, vy: (Math.random() - 0.5) * 0.6,
+                damage: dmg, radius: 10, life: 180,
+                color: this.weapon.color || '#ffd54f',
+                owner: this, isCrit: crit,
+                trail: [], explode: this.weapon.explode || false,
+                expR: this.weapon.expR || 0, expD: this.weapon.expD || 0
+            });
+        }
+        return true;
+    }
+
+    takeDamage(dmg, fromDir, crit = false) {
+        if (this.hitCooldown > 0 || this.invincible) return false;
+        let actual = dmg;
+        if (this.blocking) {
+            actual = Math.floor(dmg * (1 - (this.weapon.blockR || 0.8)));
+            this.blocking = false; this.blockTimer = 0;
+            if (actual <= 0) return false;
+        }
+        if (this.dodgeActive) {
+            actual = Math.floor(actual * 0.15);
+            if (actual <= 0) return false;
+        }
+        this.hp -= actual; this.hp = Math.max(0, this.hp);
+        this.hitCooldown = 200; this.hitFlash = 200;
+        this.vx = fromDir * 10; this.vy = -5;
+        if (this.hp <= 0) { this.hp = 0; this.deathTimer = 600; return true; }
+        return false;
+    }
+
+    update(dt, opponents) {
+        if (this.hp <= 0) { this.deathTimer -= dt * 1000; return; }
+        if (this.hitFlash > 0) this.hitFlash -= dt * 1000;
+        if (this.invincibleTimer > 0) { this.invincibleTimer -= dt * 1000; if (this.invincibleTimer <= 0) this.invincible = false; }
+        if (this.attackCooldown > 0) this.attackCooldown -= dt * 1000;
+        if (this.hitCooldown > 0) this.hitCooldown -= dt * 1000;
+        if (this.blockTimer > 0) { this.blockTimer -= dt * 1000; if (this.blockTimer <= 0) this.blocking = false; }
+        if (this.attackTimer > 0) { this.attackTimer -= dt * 1000; if (this.attackTimer <= 0) this.attacking = false; }
+        if (this.dodgeTimer > 0) { this.dodgeTimer -= dt * 1000; if (this.dodgeTimer <= 0) this.dodgeActive = false; }
+        if (this.comboTimer > 0) { this.comboTimer -= dt * 1000; if (this.comboTimer <= 0) { this.combo = 0; } }
+
+        // Physics
+        this.vx *= 0.88; this.vy += 0.55;
+        this.x += this.vx; this.y += this.vy;
+        
+        // === FIX: Ground luôn cập nhật ===
+        const groundY = getGroundY();
+        if (this.y + this.h / 2 > groundY) {
+            this.y = groundY - this.h / 2;
+            this.vy = 0;
+            this.onGround = true;
+        } else {
+            this.onGround = false;
+        }
+        this.x = Math.max(30, Math.min(W() - 30, this.x));
+
+        // Auto fire
+        if (this.autoFire && this.attackCooldown <= 0 && this.hp > 0) {
+            this.attack();
+        }
+
+        // Projectiles
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+            const p = this.projectiles[i];
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > 8) p.trail.shift();
+            p.x += p.vx; p.y += p.vy; p.life--;
+            if (p.life <= 0 || p.x < 0 || p.x > W() || p.y < 0 || p.y > H()) {
+                if (p.explode) {
+                    spawnParticles(p.x, p.y, '#ff6d00', 40, 80);
+                    screenShake = 12;
+                    for (const opp of opponents) {
+                        if (opp === this || opp.hp <= 0) continue;
+                        const dx = opp.x - p.x, dy = opp.y - p.y;
+                        if (Math.hypot(dx, dy) < (p.expR || 50)) {
+                            opp.takeDamage(p.expD || 15, Math.sign(dx), false);
+                        }
+                    }
+                }
+                this.projectiles.splice(i, 1);
+                continue;
+            }
+            for (const opp of opponents) {
+                if (opp === this || opp.hp <= 0) continue;
+                const dx = p.x - opp.x, dy = p.y - (opp.y - 10);
+                if (Math.hypot(dx, dy) < 30) {
+                    const dir = p.vx > 0 ? 1 : -1;
+                    const killed = opp.takeDamage(p.damage, dir, p.isCrit || false);
+                    if (p.explode) {
+                        spawnParticles(p.x, p.y, '#ff6d00', 40, 80);
+                        screenShake = 12;
+                        for (const opp2 of opponents) {
+                            if (opp2 === this || opp2.hp <= 0) continue;
+                            const dx2 = opp2.x - p.x, dy2 = opp2.y - p.y;
+                            if (Math.hypot(dx2, dy2) < (p.expR || 50)) {
+                                opp2.takeDamage(p.expD || 15, Math.sign(dx2), false);
+                            }
+                        }
+                    }
+                    if (killed) {
+                        this.kills++; this.score++;
+                        this.combo++; this.comboTimer = 2000;
+                        showStatus('💀 ' + opp.name + ' đã bị hạ!');
+                    } else {
+                        this.combo++; this.comboTimer = 2000;
+                    }
+                    this.projectiles.splice(i, 1);
+                    break;
+                }
+            }
+        }
+
+        // Melee
+        if (this.attacking && this.attackTimer > 120 && !this.weapon.proj && !this.weapon.block) {
+            const range = (this.weapon.range || 55) * this.scale * 0.7;
+            for (const opp of opponents) {
+                if (opp === this || opp.hp <= 0) continue;
+                const dx = opp.x - this.x, dy = (opp.y - 10) - (this.y - 10);
+                if (Math.hypot(dx, dy) < range && Math.sign(dx) === this.facing) {
+                    let dmg = (this.weapon.damage || 18) * this.rageMult;
+                    let crit = Math.random() < (this.weapon.crit || 0.15);
+                    if (crit) dmg *= (this.weapon.critM || 1.8);
+                    dmg = Math.floor(dmg);
+                    const killed = opp.takeDamage(dmg, this.facing, crit);
+                    if (killed) {
+                        this.kills++; this.score++;
+                        this.combo++; this.comboTimer = 2000;
+                        showStatus('💀 ' + opp.name + ' đã bị hạ!');
+                    } else {
+                        this.combo++; this.comboTimer = 2000;
+                    }
+                    break;
+                }
+            }
+        }
+
+        if (Math.abs(this.vx) > 0.5) this.facing = Math.sign(this.vx);
+        this.energy = Math.min(this.maxEnergy, this.energy + 0.08);
+        this.updateUI();
+    }
+
+    updateUI() {
+        if (this.isP1) { hp1.style.width = (this.hp / this.maxHp * 100) + '%'; } 
+        else { hp2.style.width = (this.hp / this.maxHp * 100) + '%'; }
+    }
+
+    jump() { if (this.onGround) { this.vy = -13.5 * this.scale * 0.65; this.onGround = false; } }
+    moveLeft() { this.vx = -5.5 * this.scale * 0.65; this.facing = -1; }
+    moveRight() { this.vx = 5.5 * this.scale * 0.65; this.facing = 1; }
+    dodge() {
+        if (this.onGround && !this.dodgeActive) {
+            this.dodgeActive = true; this.dodgeTimer = 300;
+            this.vx = this.facing * 14; this.invincible = true; this.invincibleTimer = 300;
+            return true;
+        }
+        return false;
+    }
+
+    draw(ctx) {
+        const x = this.x, y = this.y, s = this.scale;
+        const headR = 14 * s, bodyLen = headR * 1.7, legLen = bodyLen * 0.7, armLen = bodyLen * 0.65;
+        const headY = y - headR - bodyLen * 0.3;
+
+        if (this.hp <= 0) {
+            ctx.globalAlpha = 0.3 + Math.sin(Date.now() / 300) * 0.2;
+            this.drawBody(ctx, x, y, s, headR, bodyLen, legLen, armLen, headY);
+            ctx.globalAlpha = 1;
+            return;
+        }
+
+        if (this.hitFlash > 80) { ctx.shadowColor = '#ff1744'; ctx.shadowBlur = 30; }
+        if (this.dodgeActive) { ctx.shadowColor = '#ce93d8'; ctx.shadowBlur = 25; }
+        if (this.blocking) {
+            ctx.beginPath(); ctx.arc(x, y - 10, 45 * s, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(77,208,255,0.08)'; ctx.fill();
+            ctx.strokeStyle = '#4dd0ff'; ctx.lineWidth = 3; ctx.stroke();
+        }
+
+        const color = this.isP1 ? '#4fc3f7' : '#ff6b6b';
+        ctx.strokeStyle = this.hitFlash > 80 ? '#ff1744' : color;
+        ctx.lineWidth = 5.5 * s * 0.6;
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        this.drawBody(ctx, x, y, s, headR, bodyLen, legLen, armLen, headY);
+        ctx.shadowBlur = 0;
+
+        // Vẽ vũ khí đơn giản
+        const wS = s * 0.9;
+        if (this.weapon.icon === '⚔️') {
+            ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 4 * wS * 0.6;
+            ctx.shadowColor = '#ffd54f'; ctx.shadowBlur = 10;
+            ctx.beginPath();
+            ctx.moveTo(x + this.facing * 32 * wS * 0.8, y - 18 * wS * 0.7);
+            ctx.lineTo(x + this.facing * 56 * wS * 0.8, y - 40 * wS * 0.7);
+            ctx.stroke();
+        } else {
+            ctx.fillStyle = '#fff';
+            ctx.font = `${28 * wS * 0.5}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText(this.weapon.icon || '⚔️', x + this.facing * 38 * wS * 0.8, y - 6 * wS * 0.7);
+        }
+        ctx.shadowBlur = 0;
+
+        // Tên + HP
+        ctx.fillStyle = this.isP1 ? 'rgba(79,195,247,0.6)' : 'rgba(255,107,107,0.6)';
+        ctx.font = `bold ${Math.round(13 * s)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(this.name, x, y - headR - bodyLen * 0.55 - 16 * s);
+
+        const barW = 40 * s, barH = 4 * s;
+        const barX = x - barW / 2, barY = y - headR - bodyLen * 0.55 - 8 * s;
+        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(barX, barY, barW, barH);
+        ctx.fillStyle = this.hp > 60 ? '#4caf50' : (this.hp > 30 ? '#ffab00' : '#ff1744');
+        ctx.fillRect(barX, barY, barW * (this.hp / this.maxHp), barH);
+
+        // Đạn
+        for (const p of this.projectiles) {
+            for (let t = 0; t < p.trail.length; t++) {
+                const alpha = t / p.trail.length * 0.5;
+                ctx.beginPath();
+                ctx.arc(p.trail[t].x, p.trail[t].y, p.radius * (t / p.trail.length) * 0.6, 0, Math.PI * 2);
+                ctx.fillStyle = p.color + Math.floor(alpha * 80).toString(16).padStart(2, '0');
+                ctx.fill();
+            }
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.radius * 0.8, 0, Math.PI * 2);
+            ctx.fillStyle = p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 20;
+            ctx.fill(); ctx.shadowBlur = 0;
+        }
+    }
+
+    drawBody(ctx, x, y, s, headR, bodyLen, legLen, armLen, headY) {
+        ctx.beginPath(); ctx.arc(x, headY, headR, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(x + this.facing * 6 * s, headY - 4 * s, 4 * s, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#222';
+        ctx.beginPath(); ctx.arc(x + this.facing * 8 * s, headY - 4 * s, 2.5 * s, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, headY + headR * 0.3); ctx.lineTo(x, headY + headR * 0.3 + bodyLen); ctx.stroke();
+        const legOff = this.onGround ? Math.sin(Date.now() / 200 + this.x * 0.08) * 5 * s : 0;
+        ctx.beginPath();
+        ctx.moveTo(x, headY + headR * 0.3 + bodyLen);
+        ctx.lineTo(x - 12 * s + legOff, headY + headR * 0.3 + bodyLen + legLen);
+        ctx.moveTo(x, headY + headR * 0.3 + bodyLen);
+        ctx.lineTo(x + 12 * s - legOff, headY + headR * 0.3 + bodyLen + legLen);
+        ctx.stroke();
+        const armAngle = this.attacking ? -1.4 : 0.15;
+        const armSwing = this.attacking ? Math.sin(Date.now() / 50) * 0.3 : 0;
+        ctx.beginPath();
+        ctx.moveTo(x, headY + headR * 0.6);
+        ctx.lineTo(x + this.facing * armLen * Math.cos(armAngle + armSwing), headY + headR * 0.6 + armLen * Math.sin(armAngle + armSwing));
+        ctx.moveTo(x, headY + headR * 0.6);
+        ctx.lineTo(x + this.facing * armLen * Math.cos(-armAngle * 0.5 + armSwing * 0.5), headY + headR * 0.6 + armLen * Math.sin(-armAngle * 0.5 + armSwing * 0.5));
+        ctx.stroke();
+    }
+}
+
+// =================================================================
+// UTILITY
+// =================================================================
+function spawnParticles(x, y, color, count = 20, spread = 40) {
+    for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 4;
+        particles.push({
+            x: x + (Math.random() - 0.5) * 10, y: y + (Math.random() - 0.5) * 10,
+            vx: Math.cos(a) * sp * (0.5 + Math.random()), vy: Math.sin(a) * sp * (0.5 + Math.random()) - 2,
+            life: 30 + Math.random() * 40, maxLife: 70, size: 2 + Math.random() * 5,
+            color: color, decay: 0.97 + Math.random() * 0.02
+        });
+    }
+}
+
+function showStatus(msg) {
+    statusText.textContent = msg;
+    statusText.classList.add('show');
+    clearTimeout(statusTimeout);
+    statusTimeout = setTimeout(() => statusText.classList.remove('show'), 1400);
+}
+
+// =================================================================
+// AI
+// =================================================================
+function updateAI(ai, opponent, dt) {
+    if (!ai || ai.hp <= 0 || opponent.hp <= 0) return;
+    const dx = opponent.x - ai.x, dy = (opponent.y - 10) - (ai.y - 10);
+    const dist = Math.hypot(dx, dy);
+    ai.aiTimer -= dt;
+    if (ai.aiTimer <= 0) {
+        ai.aiTimer = 0.15 + Math.random() * 0.35;
+        const r = Math.random();
+        if (dist > 200) ai.aiState = 'chase';
+        else if (dist < 50 && ai.hp / ai.maxHp < 0.3) ai.aiState = 'retreat';
+        else if (dist < 65) ai.aiState = r < 0.4 ? 'attack' : (r < 0.7 ? 'dodge' : 'retreat');
+        else if (dist < 160) ai.aiState = r < 0.45 ? 'attack' : (r < 0.7 ? 'chase' : 'idle');
+        else ai.aiState = r < 0.6 ? 'chase' : 'idle';
+        if (ai.attackCooldown > 350) ai.aiState = 'dodge';
+    }
+    const dir = Math.sign(dx);
+    switch (ai.aiState) {
+        case 'chase':
+            if (Math.abs(dx) > 35) { if (dx > 0) ai.moveRight(); else ai.moveLeft(); }
+            if (dist < 260 && ai.attackCooldown <= 0 && Math.random() < 0.3) ai.attack();
+            break;
+        case 'attack':
+            if (dist < 230 && ai.attackCooldown <= 0) ai.attack();
+            else if (dist > 170) { if (dx > 0) ai.moveRight(); else ai.moveLeft(); }
+            break;
+        case 'dodge':
+            if (Math.random() < 0.25) ai.jump();
+            const dd = Math.random() < 0.5 ? -1 : 1;
+            if (dd > 0) ai.moveRight(); else ai.moveLeft();
+            break;
+        case 'retreat':
+            if (dx > 0) ai.moveLeft(); else ai.moveRight();
+            break;
+        default:
+            if (Math.random() < 0.015) ai.jump();
+            ai.vx *= 0.9;
+            break;
+    }
+    ai.facing = Math.sign(dx) || 1;
+}
+
+// =================================================================
+// GAME ENGINE
+// =================================================================
+function initGame(mode) {
+    gameMode = mode;
+    gameRunning = true; gameOver = false;
+    survivalWave = 1; survivalEnemies = [];
+    modeSelect.style.display = 'none';
+    particles = [];
+    matchTimer = 60;
+
+    const groundY = getGroundY();
+    player1 = new Stickman(W() * 0.25, groundY, true, 'P1');
+    player1.autoFire = true;
+    player1.updateUI();
+
+    if (mode === 'pvp') {
+        player2 = new Stickman(W() * 0.75, groundY, false, 'P2');
+        player2.autoFire = true;
+        player2.updateUI();
+        aiPlayer = null;
+        showStatus('👥 P1 vs P2 — CHIẾN!');
+    } else if (mode === 'pve') {
+        aiPlayer = new Stickman(W() * 0.75, groundY, false, 'AI Bot');
+        aiPlayer.isAI = true;
+        aiPlayer.autoFire = true;
+        aiPlayer.updateUI();
+        player2 = aiPlayer;
+        showStatus('🤖 Đấu với AI — CHIẾN!');
+    } else if (mode === 'survival') {
+        aiPlayer = null;
+        player2 = null;
+        showStatus('🧟 Sinh Tồn — Wave 1');
+        survivalSpawnTimer = 0;
+    }
+
+    player1.switchWeapon(0);
+    weaponIndicator.textContent = player1.weapon.icon + ' ' + player1.weapon.name;
+    updateScoreBoard();
+}
+
+function updateScoreBoard() {
+    if (gameMode === 'survival') {
+        scoreBoard.textContent = '🧟 Wave ' + survivalWave + ' | Kills: ' + (player1 ? player1.kills : 0);
+    } else {
+        scoreBoard.textContent = '🏆 ' + p1Wins + ' — ' + p2Wins;
+    }
+}
+
+function resetGame() {
+    gameRunning = false; gameOver = false;
+    modeSelect.style.display = 'flex';
+    statusText.classList.remove('show');
+    hp1.style.width = '100%'; hp2.style.width = '100%';
+    particles = [];
+    if (player1) player1.projectiles = [];
+    if (player2) player2.projectiles = [];
+    if (aiPlayer) aiPlayer.projectiles = [];
+    survivalEnemies = [];
+    scoreBoard.textContent = '🏆 0 — 0';
+    timerDisplay.textContent = '⏱ 60s';
+}
+
+// =================================================================
+// GAME LOOP
+// =================================================================
+function gameLoop(timestamp) {
+    const dt = 1 / 60;
+    if (gameRunning && !gameOver) update(dt);
+    render();
+    requestAnimationFrame(gameLoop);
+}
+
+function update(dt) {
+    if (matchTimer > 0 && !gameOver) {
+        matchTimer -= dt;
+        if (matchTimer <= 0) { matchTimer = 0; timerDisplay.textContent = '⏱ 0s'; } 
+        else timerDisplay.textContent = '⏱ ' + Math.ceil(matchTimer) + 's';
+    }
+
+    // Player controls
+    if (player1 && player1.hp > 0) {
+        if (keys['ArrowLeft'] || keys['KeyA']) player1.moveLeft();
+        else if (keys['ArrowRight'] || keys['KeyD']) player1.moveRight();
+        else player1.vx *= 0.88;
+        if (keys['Space']) player1.jump();
+        if (keys['KeyF']) { player1.attack(); keys['KeyF'] = false; }
+        if (keys['KeyQ']) { player1.switchWeapon(1); keys['KeyQ'] = false; }
+        if (keys['KeyE']) { player1.dodge(); keys['KeyE'] = false; }
+    }
+
+    // P2
+    if (gameMode === 'pvp' && player2 && player2.hp > 0) {
+        if (keys['ArrowLeft']) player2.moveLeft();
+        else if (keys['ArrowRight']) player2.moveRight();
+        else player2.vx *= 0.88;
+        if (keys['ArrowUp']) player2.jump();
+        if (keys['KeyL']) { player2.attack(); keys['KeyL'] = false; }
+        if (keys['KeyO']) { player2.switchWeapon(1); keys['KeyO'] = false; }
+    }
+
+    // AI
+    if (gameMode === 'pve' && aiPlayer && aiPlayer.hp > 0 && player1 && player1.hp > 0) {
+        updateAI(aiPlayer, player1, dt);
+    }
+
+    // Survival
+    if (gameMode === 'survival' && player1 && player1.hp > 0 && !gameOver) {
+        survivalSpawnTimer -= dt;
+        if (survivalSpawnTimer <= 0) {
+            survivalSpawnTimer = Math.max(0.5, 2 - survivalWave * 0.04);
+            const count = Math.min(Math.floor(1 + survivalWave / 2), 5);
+            for (let i = 0; i < count; i++) {
+                const x = 50 + Math.random() * (W() - 100);
+                const y = getGroundY();
+                const enemy = new Stickman(x, y, false, '👾 Wave ' + survivalWave);
+                enemy.isAI = true;
+                enemy.autoFire = true;
+                enemy.hp = 30 + survivalWave * 4;
+                enemy.maxHp = enemy.hp;
+                enemy.weaponIdx = Math.floor(Math.random() * currentWeapons.length);
+                enemy.weapon = currentWeapons[enemy.weaponIdx];
+                enemy.scale = 1.5 + Math.random() * 0.4;
+                survivalEnemies.push(enemy);
+            }
+            survivalWave++;
+            updateScoreBoard();
+            showStatus('🧟 Wave ' + survivalWave + '!');
+        }
+
+        for (let i = survivalEnemies.length - 1; i >= 0; i--) {
+            const enemy = survivalEnemies[i];
+            if (enemy.hp <= 0) {
+                survivalEnemies.splice(i, 1);
+                player1.kills++;
+                player1.score++;
+                updateScoreBoard();
+                continue;
+            }
+            updateAI(enemy, player1, dt);
+            const opps = [player1].filter(p => p && p.hp > 0);
+            enemy.update(dt, opps);
+        }
+        if (survivalEnemies.length === 0 && !gameOver) survivalSpawnTimer = 0;
+    }
+
+    // Update entities
+    const opps1 = [player2, ...survivalEnemies].filter(p => p && p.hp > 0);
+    if (player1 && player1.hp > 0) player1.update(dt, opps1);
+    if (gameMode !== 'survival') {
+        const opps2 = [player1].filter(p => p && p.hp > 0);
+        if (player2 && player2.hp > 0) player2.update(dt, opps2);
+    }
+
+    if (screenShake > 0) screenShake *= 0.92;
+    if (screenShake < 0.05) screenShake = 0;
+
+    // Check game over
+    if (gameMode !== 'survival' && !gameOver) {
+        let p1Dead = !player1 || player1.hp <= 0;
+        let p2Dead = !player2 || player2.hp <= 0;
+        if (p1Dead || p2Dead || matchTimer <= 0) {
+            gameOver = true;
+            if (p1Dead && p2Dead) showStatus('⚔️ HÒA!');
+            else if (p1Dead) { showStatus('🏆 ' + player2.name + ' THẮNG!'); p2Wins++; } 
+            else { showStatus('🏆 ' + player1.name + ' THẮNG!'); p1Wins++; }
+            updateScoreBoard();
+            setTimeout(resetGame, 3000);
+        }
+    }
+
+    if (gameMode === 'survival' && player1 && player1.hp <= 0 && !gameOver) {
+        gameOver = true;
+        showStatus('💀 GAME OVER — Wave ' + survivalWave);
+        setTimeout(resetGame, 3000);
+    }
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx; p.y += p.vy;
+        p.vy += 0.05; p.vx *= p.decay || 0.97; p.vy *= p.decay || 0.97;
+        p.life--; p.size *= 0.995;
+        if (p.life <= 0 || p.size < 0.3) particles.splice(i, 1);
+    }
+}
+
+function render() {
+    const w = W(), h = H();
+    ctx.save();
+
+    if (screenShake > 0.5) {
+        ctx.translate((Math.random() - 0.5) * screenShake * 2, (Math.random() - 0.5) * screenShake * 2);
+    }
+
+    const grad = ctx.createRadialGradient(w / 2, h * 0.35, 50, w / 2, h * 0.35, w * 0.9);
+    grad.addColorStop(0, '#1a3a4a');
+    grad.addColorStop(0.5, '#0f1f2a');
+    grad.addColorStop(1, '#060e14');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    const groundY = getGroundY();
+    ctx.fillStyle = 'rgba(40,70,90,0.3)';
+    ctx.fillRect(0, groundY, w, h - groundY);
+    ctx.shadowColor = 'rgba(100,200,255,0.05)';
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = 'rgba(100,200,255,0.08)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([15, 20]);
+    ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(w, groundY); ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.setLineDash([]);
+
+    // Decorative
+    ctx.fillStyle = 'rgba(255,255,255,0.01)';
+    for (let i = 0; i < 14; i++) {
+        const bx = 20 + i * 40 + Math.sin(i * 0.7) * 6;
+        const by = groundY - 14 - Math.sin(i * 1.1 + 1.2) * 18;
+        ctx.fillRect(bx, by, 3, 20);
+        ctx.fillRect(bx + 14, by + 6, 2, 14);
+    }
+
+    // Draw characters
+    if (player1) player1.draw(ctx);
+    if (player2 && gameMode !== 'survival') player2.draw(ctx);
+    for (const enemy of survivalEnemies) {
+        if (enemy.draw) enemy.draw(ctx);
+        for (const p of enemy.projectiles) {
+            ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#ff1744'; ctx.shadowColor = '#ff1744';
+            ctx.shadowBlur = 10; ctx.fill(); ctx.shadowBlur = 0;
+        }
+    }
+
+    // Particles
+    for (const p of particles) {
+        const alpha = p.life / p.maxLife;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(0.5, p.size * alpha), 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+}
+
+// =================================================================
+// CONTROLS
+// =================================================================
+document.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'KeyF' && player1) player1.attack();
+    if (e.code === 'KeyQ' && player1) player1.switchWeapon(1);
+    if (e.code === 'KeyE' && player1) player1.dodge();
+    if (e.code === 'KeyL' && player2 && gameMode === 'pvp') player2.attack();
+    if (e.code === 'KeyO' && player2 && gameMode === 'pvp') player2.switchWeapon(1);
+});
+document.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+function setupTouch(id, action, repeat = false) {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    let interval = null;
+    const start = (e) => {
+        e.preventDefault();
+        if (typeof action === 'function') { action(); if (repeat) interval = setInterval(action, 70); } 
+        else { keys[action] = true; if (repeat) interval = setInterval(() => { keys[action] = true; }, 70); }
+    };
+    const end = (e) => {
+        e.preventDefault();
+        if (typeof action !== 'function' || !repeat) {
+            if (typeof action === 'function') { if (!repeat && interval) clearInterval(interval); } 
+            else { keys[action] = false; clearInterval(interval); interval = null; }
+        }
+    };
+    btn.addEventListener('touchstart', start, { passive: false });
+    btn.addEventListener('touchend', end, { passive: false });
+    btn.addEventListener('touchcancel', end, { passive: false });
+    btn.addEventListener('mousedown', start);
+    btn.addEventListener('mouseup', end);
+    btn.addEventListener('mouseleave', end);
+}
+
+setupTouch('leftBtn', 'ArrowLeft', true);
+setupTouch('rightBtn', 'ArrowRight', true);
+setupTouch('jumpBtn', () => { if (player1) player1.jump(); });
+setupTouch('attackBtn', () => { if (player1) player1.attack(); });
+setupTouch('weaponBtn', () => { if (player1) player1.switchWeapon(1); });
+setupTouch('dodgeBtn', () => { if (player1) player1.dodge(); });
+
+// =================================================================
+// MODE BUTTONS
+// =================================================================
+document.getElementById('btnPvp').addEventListener('click', () => initGame('pvp'));
+document.getElementById('btnPve').addEventListener('click', () => initGame('pve'));
+document.getElementById('btnSurvival').addEventListener('click', () => initGame('survival'));
+
+// =================================================================
+// START
+// =================================================================
+weaponIndicator.style.display = 'block';
+modeSelect.style.display = 'flex';
+
+function drawMenu() {
+    const w = W(), h = H();
+    ctx.clearRect(0, 0, w, h);
+    const grad = ctx.createRadialGradient(w / 2, h * 0.35, 50, w / 2, h * 0.35, w * 0.9);
+    grad.addColorStop(0, '#1a3a4a');
+    grad.addColorStop(1, '#060e14');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    const groundY = getGroundY();
+    ctx.fillStyle = 'rgba(40,70,90,0.3)';
+    ctx.fillRect(0, groundY, w, h - groundY);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold ${Math.round(w * 0.07)}px sans-serif`;
+    ctx.fillText('🏹 STICKMAN', w / 2, h * 0.28);
+    ctx.fillStyle = '#ffd54f';
+    ctx.font = `bold ${Math.round(w * 0.08)}px sans-serif`;
+    ctx.fillText('BATTLE', w / 2, h * 0.38);
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    ctx.font = `${Math.round(w * 0.025)}px sans-serif`;
+    ctx.fillText('⚔️ FIXED GROUND ⚔️', w / 2, h * 0.44);
+
+    const demo1 = new Stickman(w * 0.3, groundY, true, '');
+    const demo2 = new Stickman(w * 0.7, groundY, false, '');
+    demo1.draw(ctx);
+    demo2.draw(ctx);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.font = `bold ${Math.round(w * 0.04)}px sans-serif`;
+    ctx.fillText('⚡VS⚡', w / 2, h * 0.54);
+
+    ctx.fillStyle = 'rgba(255,0,0,0.08)';
+    ctx.fillRect(0, h - 120, w, 120);
+    ctx.strokeStyle = 'rgba(255,0,0,0.2)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, h - 120);
+    ctx.lineTo(w, h - 120);
+    ctx.stroke();
+}
+
+drawMenu();
+requestAnimationFrame(gameLoop);
+
+console.log('[Axiom] Fix rơi xuống đất — ground luôn cập nhật, boss man!');
+</script>
+</body>
+</html>
